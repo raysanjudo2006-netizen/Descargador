@@ -7,10 +7,11 @@ struct AjustesView: View {
     @EnvironmentObject private var historial: HistorialStore
     @StateObject private var actualizador = ActualizadorYtDlp()
     @AppStorage("apariencia") private var apariencia: Apariencia = .sistema
-    @AppStorage("guardarEnFotos") private var guardarEnFotos = true
-    @AppStorage("mantenerActivo") private var mantenerActivo = false
+    @AppStorage(Preferencias.claveGuardarEnFotos) private var guardarEnFotos = Preferencias.guardarEnFotosPorDefecto
+    @AppStorage(Preferencias.claveMantenerActivo) private var mantenerActivo = Preferencias.mantenerActivoPorDefecto
     /// "" = preguntar; si no, el rawValue de Calidad.
     @AppStorage("calidadPredeterminada") private var calidadPredeterminada = ""
+    @AppStorage(Preferencias.claveDescargasSimultaneas) private var descargasSimultaneas = Preferencias.descargasSimultaneasPorDefecto
     @State private var copiado = false
     @State private var versiones: VersionesMotor?
     @State private var errorMotor: String?
@@ -24,6 +25,16 @@ struct AjustesView: View {
         NavigationStack {
             Form {
                 Section {
+                    Picker("Descargas a la vez", selection: $descargasSimultaneas) {
+                        ForEach(Preferencias.opcionesDescargasSimultaneas, id: \.self) { valor in
+                            Text(Preferencias.textoDescargasSimultaneas(valor)).tag(valor)
+                        }
+                    }
+                    .accessibilityIdentifier("selectorSimultaneas")
+                    .onChange(of: descargasSimultaneas) { _ in
+                        // Si ahora caben más, las que esperaban en cola arrancan ya.
+                        gestor.programar()
+                    }
                     Picker("Calidad para Compartir y Atajos", selection: $calidadPredeterminada) {
                         Text("Preguntar").tag("")
                         ForEach(Calidad.allCases) { calidad in
@@ -42,7 +53,7 @@ struct AjustesView: View {
                 } header: {
                     Text("Descargas")
                 } footer: {
-                    Text("Con una calidad elegida, lo que llega por Compartir o Atajos se descarga solo (si no existe, la más cercana por debajo). «Mantener activo» reproduce silencio mientras descarga para que iOS no pause la app; gasta algo más de batería. Vaciar no borra lo guardado en Fotos.")
+                    Text("Con 1, cada enlace nuevo espera a que termine el anterior y empieza solo. Con una calidad elegida, lo que llega por Compartir o Atajos se descarga solo (si no existe, la más cercana por debajo). «Mantener activo» reproduce silencio mientras descarga para que iOS no pause la app; gasta algo más de batería. Vaciar no borra lo guardado en Fotos.")
                 }
                 .confirmationDialog("¿Borrar las descargas guardadas en la app?", isPresented: $confirmarVaciado,
                                     titleVisibility: .visible) {

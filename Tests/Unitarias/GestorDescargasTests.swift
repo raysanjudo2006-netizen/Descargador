@@ -18,16 +18,21 @@ private final class MotorFalso: MotorDescargas {
     }
 }
 
-/// Flujo completo de una descarga: progreso, cancelación, errores y archivo final.
+/// Señal que un test abre para dejar terminar las descargas falsas que esperan.
+@MainActor
+private final class Compuerta {
+    private(set) var abierta = false
+    func abrir() { abierta = true }
+}
+
+/// Descargas: progreso, cancelación, errores, archivo final y cola de descargas a la vez.
 @MainActor
 final class GestorDescargasTests: XCTestCase {
-    private let enlace = URL(string: "https://x.com/u/status/1")!
-
-    private func gestor(_ motor: MotorFalso) -> GestorDescargas {
+    private func gestor(_ motor: MotorFalso, limite: @escaping () -> Int = { 1 }) -> GestorDescargas {
         let archivo = FileManager.default.temporaryDirectory.appendingPathComponent("gestor-\(UUID().uuidString).jsonl")
         let temporal = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         return GestorDescargas(motor: motor, registro: Registro(archivo: archivo), carpetaTemporal: temporal,
-                               pedirPermisos: false)
+                               pedirPermisos: false, limiteSimultaneas: limite)
     }
 
     private func opcion(_ calidad: String = "mejor", video: String? = "v", audio: String? = nil,
@@ -36,8 +41,33 @@ final class GestorDescargasTests: XCTestCase {
                       unir: unir, bytes: 1_000, aproximado: false, protocolo: "https", extraerAudio: extraerAudio)
     }
 
-    private let info = InfoVideo(id: "1", titulo: "Video de prueba", autor: nil, duracion: 1, miniatura: nil,
-                                 extractor: nil, urlPagina: nil, opciones: [], avisos: [])
+    private func info(_ titulo: String = "Video de prueba") -> InfoVideo {
+        InfoVideo(id: titulo, titulo: titulo, autor: nil, duracion: 1, miniatura: nil,
+                  extractor: nil, urlPagina: nil, opciones: [], avisos: [])
+    }
+
+    private func enlace(_ n: Int = 1) -> URL {
+        URL(string: "https://x.com/u/status/\(n)")!
+    }
+
+    /// Añade una descarga sin Fotos ni audio de fondo.
+    private func pedir(_ gestor: GestorDescargas, _ n: Int, calidad: String = "mejor") {
+        gestor.iniciar(info: info("\(n)"), opcion: opcion(calidad), url: enlace(n),
+                       guardarEnFotos: false, mantenerActivo: false)
+    }
+
+    /// Motor que espera hasta que se abra la compuerta (o se cancele) y luego falla con
+    /// "sin_conexion" (para probar la cola no hace falta generar archivos).
+    private func motorQueEspera(_ compuerta: Compuerta) -> MotorFalso {
+        MotorFalso { _, _, cancelado in
+            while !cancelado() {
+                if await compuerta.abierta { break }
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            if cancelado() { throw CancellationError() }
+            throw ErrorMotor(codigo: "sin_conexion", mensaje: "prueba", detalle: nil)
+        }
+    }
 
     /// Video MP4 con audio, generado en el simulador.
     private func videoConAudio() async throws -> URL {
@@ -52,48 +82,48 @@ final class GestorDescargasTests: XCTestCase {
         return unido
     }
 
+    // MARK: - Una descarga
+
     func test_partesYCarpetaDeUnaOpcion() {
         XCTAssertEqual(GestorDescargas.partes(de: opcion(video: "137", audio: "140", unir: true)),
                        [ParteDescarga(parte: "video", formato: "137"), ParteDescarga(parte: "audio", formato: "140")])
-        XCTAssertEqual(GestorDescargas.nombreCarpeta(url: enlace, calidad: "720"),
-                       GestorDescargas.nombreCarpeta(url: enlace, calidad: "720"))
-        XCTAssertNotEqual(GestorDescargas.nombreCarpeta(url: enlace, calidad: "720"),
-                          GestorDescargas.nombreCarpeta(url: enlace, calidad: "480"))
+        XCTAssertEqual(GestorDescargas.nombreCarpeta(url: enlace(), calidad: "720"),
+                       GestorDescargas.nombreCarpeta(url: enlace(), calidad: "720"))
+        XCTAssertNotEqual(GestorDescargas.nombreCarpeta(url: enlace(), calidad: "720"),
+                          GestorDescargas.nombreCarpeta(url: enlace(), calidad: "480"))
     }
 
-    func test_cancelarTerminaEnCanceladaYSePuedeCerrar() async {
-        let gestor = gestor(MotorFalso { _, _, cancelado in
-            while !cancelado() { try await Task.sleep(nanoseconds: 10_000_000) }
-            throw ErrorMotor(codigo: "cancelado", mensaje: "Cancelado", detalle: nil)
-        })
-        gestor.iniciar(info: info, opcion: opcion(), url: enlace, guardarEnFotos: false, mantenerActivo: false)
-        XCTAssertTrue(gestor.ocupado)
-        gestor.cancelar()
-        await gestor.esperar()
-        XCTAssertEqual(gestor.fase, .cancelada)
-        gestor.cerrar()
-        XCTAssertEqual(gestor.fase, .inactiva)
+    func test_cancelarTerminaEnCanceladaYSePuedeCerrar() async throws {
+        let gestor = gestor(motorQueEspera(Compuerta()))
+        pedir(gestor, 1)
+        let descarga = try XCTUnwrap(gestor.descargas.first)
+        XCTAssertTrue(descarga.enMarcha)
+        gestor.cancelar(descarga)
+        await gestor.esperarTodas()
+        XCTAssertEqual(descarga.fase, .cancelada)
+        gestor.cerrar(descarga)
+        XCTAssertTrue(gestor.descargas.isEmpty)
     }
 
-    func test_falloMuestraMensajeEnEspanol() async {
+    func test_falloMuestraMensajeEnEspanol() async throws {
         let error = ErrorMotor(codigo: "sin_conexion", mensaje: "urlopen error", detalle: nil)
         let gestor = gestor(MotorFalso { _, _, _ in throw error })
-        gestor.iniciar(info: info, opcion: opcion(), url: enlace, guardarEnFotos: false, mantenerActivo: false)
-        await gestor.esperar()
-        XCTAssertEqual(gestor.fase, .fallida(error.mensajeUsuario))
+        pedir(gestor, 1)
+        await gestor.esperarTodas()
+        XCTAssertEqual(try XCTUnwrap(gestor.descargas.first).fase, .fallida(error.mensajeUsuario))
     }
 
     func test_descargaDeVideoCompleta() async throws {
         let descargado = try await videoConAudio()
-        let gestor = gestor(MotorFalso { partes, alProgreso, _ in
+        let gestor = gestor(MotorFalso { _, alProgreso, _ in
             alProgreso(ProgresoParte(parte: "video", terminado: true, descargado: 1_000, total: 1_000,
                                      estimado: false, velocidad: nil, eta: nil))
             return ResultadoDescargaPython(archivos: ["video": descargado.path], titulo: "Video de prueba", id: "1")
         })
-        gestor.iniciar(info: info, opcion: opcion(), url: enlace, guardarEnFotos: false, mantenerActivo: false)
-        await gestor.esperar()
-        guard case .terminada(let final) = gestor.fase else {
-            return XCTFail("Fase inesperada: \(gestor.fase)")
+        gestor.iniciar(info: info(), opcion: opcion(), url: enlace(), guardarEnFotos: false, mantenerActivo: false)
+        await gestor.esperarTodas()
+        guard case .terminada(let final) = try XCTUnwrap(gestor.descargas.first).fase else {
+            return XCTFail("Fase inesperada: \(String(describing: gestor.descargas.first?.fase))")
         }
         defer { try? FileManager.default.removeItem(at: final.archivo) }
         XCTAssertFalse(final.esAudio)
@@ -108,11 +138,11 @@ final class GestorDescargasTests: XCTestCase {
         let gestor = gestor(MotorFalso { _, _, _ in
             ResultadoDescargaPython(archivos: ["video": descargado.path], titulo: nil, id: nil)
         })
-        gestor.iniciar(info: info, opcion: opcion("audio", extraerAudio: true), url: enlace,
+        gestor.iniciar(info: info(), opcion: opcion("audio", extraerAudio: true), url: enlace(),
                        guardarEnFotos: true, mantenerActivo: false)
-        await gestor.esperar()
-        guard case .terminada(let final) = gestor.fase else {
-            return XCTFail("Fase inesperada: \(gestor.fase)")
+        await gestor.esperarTodas()
+        guard case .terminada(let final) = try XCTUnwrap(gestor.descargas.first).fase else {
+            return XCTFail("Fase inesperada: \(String(describing: gestor.descargas.first?.fase))")
         }
         defer { try? FileManager.default.removeItem(at: final.archivo) }
         XCTAssertTrue(final.esAudio)
@@ -120,17 +150,88 @@ final class GestorDescargasTests: XCTestCase {
         XCTAssertEqual(final.archivo.pathExtension, "m4a")
     }
 
-    func test_noSeIniciaOtraMientrasHayUnaEnCurso() async {
-        let gestor = gestor(MotorFalso { _, _, cancelado in
-            while !cancelado() { try await Task.sleep(nanoseconds: 10_000_000) }
-            throw CancellationError()
-        })
-        gestor.iniciar(info: info, opcion: opcion(), url: enlace, guardarEnFotos: false, mantenerActivo: false)
-        let otro = InfoVideo(id: "2", titulo: "Otro", autor: nil, duracion: nil, miniatura: nil, extractor: nil,
-                             urlPagina: nil, opciones: [], avisos: [])
-        gestor.iniciar(info: otro, opcion: opcion(), url: enlace, guardarEnFotos: false, mantenerActivo: false)
-        XCTAssertEqual(gestor.titulo, "Video de prueba")
-        gestor.cancelar()
-        await gestor.esperar()
+    // MARK: - Varias a la vez y cola
+
+    func test_conLimiteUnoLaSegundaEsperaYArrancaSola() async throws {
+        let compuerta = Compuerta()
+        let gestor = gestor(motorQueEspera(compuerta))
+        pedir(gestor, 1)
+        pedir(gestor, 2)
+        XCTAssertEqual(gestor.descargas.map(\.titulo), ["1", "2"])
+        XCTAssertTrue(gestor.descargas[0].enMarcha)
+        XCTAssertEqual(gestor.descargas[1].fase, .enCola, "Con límite 1 la segunda espera")
+        XCTAssertTrue(gestor.proximaEsperara)
+
+        compuerta.abrir()
+        await gestor.esperarTodas()
+        XCTAssertTrue(gestor.descargas.allSatisfy(\.finalizada), "Al terminar la primera, la segunda arrancó sola")
+        XCTAssertFalse(gestor.ocupado)
+    }
+
+    func test_conLimiteDosVanDosALaVez() async {
+        let gestor = gestor(motorQueEspera(Compuerta()), limite: { 2 })
+        (1...3).forEach { pedir(gestor, $0) }
+        XCTAssertEqual(gestor.enMarcha, 2)
+        XCTAssertEqual(gestor.enCola, 1)
+        gestor.descargas.forEach { gestor.cancelar($0) }
+        await gestor.esperarTodas()
+    }
+
+    func test_sinLimiteArrancanTodas() async {
+        let gestor = gestor(motorQueEspera(Compuerta()), limite: { 0 })
+        (1...5).forEach { pedir(gestor, $0) }
+        XCTAssertEqual(gestor.enMarcha, 5)
+        XCTAssertEqual(gestor.enCola, 0)
+        XCTAssertFalse(gestor.proximaEsperara)
+        gestor.descargas.forEach { gestor.cancelar($0) }
+        await gestor.esperarTodas()
+    }
+
+    func test_subirElLimiteArrancaLasDeLaCola() async {
+        var limite = 1
+        let gestor = gestor(motorQueEspera(Compuerta()), limite: { limite })
+        (1...3).forEach { pedir(gestor, $0) }
+        XCTAssertEqual(gestor.enMarcha, 1)
+        limite = 3
+        gestor.programar()  // lo que hace Ajustes al cambiar el número
+        XCTAssertEqual(gestor.enMarcha, 3)
+        XCTAssertEqual(gestor.enCola, 0)
+        gestor.descargas.forEach { gestor.cancelar($0) }
+        await gestor.esperarTodas()
+    }
+
+    func test_cancelarUnaEnColaNoAfectaALaQueDescarga() async {
+        let gestor = gestor(motorQueEspera(Compuerta()))
+        pedir(gestor, 1)
+        pedir(gestor, 2)
+        gestor.cancelar(gestor.descargas[1])
+        XCTAssertEqual(gestor.descargas[1].fase, .cancelada)
+        XCTAssertTrue(gestor.descargas[0].enMarcha)
+        gestor.cancelar(gestor.descargas[0])
+        await gestor.esperarTodas()
+        XCTAssertEqual(gestor.descargas.map(\.fase), [.cancelada, .cancelada])
+    }
+
+    func test_mismoEnlaceYCalidadNoSeDuplica() async {
+        let gestor = gestor(motorQueEspera(Compuerta()))
+        pedir(gestor, 1, calidad: "720")
+        pedir(gestor, 1, calidad: "720")
+        pedir(gestor, 1, calidad: "480")
+        XCTAssertEqual(gestor.descargas.map(\.opcion.calidad), ["720", "480"], "Otra calidad del mismo video sí se puede")
+        gestor.descargas.forEach { gestor.cancelar($0) }
+        await gestor.esperarTodas()
+    }
+
+    func test_reintentarYQuitarTerminadas() async throws {
+        let gestor = gestor(MotorFalso { _, _, _ in throw ErrorMotor(codigo: "sin_conexion", mensaje: "x", detalle: nil) })
+        pedir(gestor, 1)
+        await gestor.esperarTodas()
+        let fallida = try XCTUnwrap(gestor.descargas.first)
+        gestor.reintentar(fallida)
+        XCTAssertEqual(gestor.descargas.count, 1, "Reintentar sustituye a la fallida")
+        XCTAssertNotEqual(gestor.descargas.first?.id, fallida.id)
+        await gestor.esperarTodas()
+        gestor.cerrarFinalizadas()
+        XCTAssertTrue(gestor.descargas.isEmpty)
     }
 }

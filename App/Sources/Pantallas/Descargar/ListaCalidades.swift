@@ -4,8 +4,8 @@ import SwiftUI
 struct ListaCalidades: View {
     let info: InfoVideo
     let calidadPedida: Calidad?
-    /// Hay otra descarga en marcha.
-    let bloqueado: Bool
+    /// Se alcanzó el límite de descargas a la vez: la nueva esperará en cola.
+    let esperara: Bool
     let alElegir: (OpcionCalidad) -> Void
 
     var body: some View {
@@ -16,13 +16,13 @@ struct ListaCalidades: View {
                 } label: {
                     FilaCalidad(opcion: opcion, pedida: opcion.tipo != nil && opcion.tipo == calidadPedida)
                 }
-                .disabled(!opcion.disponible || bloqueado)
+                .disabled(!opcion.disponible)
                 .accessibilityIdentifier("calidad-\(opcion.calidad)")
             }
         } header: {
             Text("Calidad")
         } footer: {
-            Text(bloqueado ? "Espera a que termine la descarga actual." : "Toca una calidad para descargarla.")
+            Text(esperara ? "Hay descargas en marcha: la nueva esperará su turno y empezará sola." : "Toca una calidad para descargarla.")
         }
     }
 }

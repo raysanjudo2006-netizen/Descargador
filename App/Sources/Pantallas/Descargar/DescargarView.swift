@@ -8,8 +8,8 @@ struct DescargarView: View {
     @EnvironmentObject private var gestor: GestorDescargas
     @Environment(\.scenePhase) private var fase
     @FocusState private var campoEnfocado: Bool
-    @AppStorage("guardarEnFotos") private var guardarEnFotos = true
-    @AppStorage("mantenerActivo") private var mantenerActivo = false
+    @AppStorage(Preferencias.claveGuardarEnFotos) private var guardarEnFotos = Preferencias.guardarEnFotosPorDefecto
+    @AppStorage(Preferencias.claveMantenerActivo) private var mantenerActivo = Preferencias.mantenerActivoPorDefecto
 
     /// Hay un enlace en el portapapeles que aún no hemos ofrecido.
     @State private var hayEnlaceCopiado = false
@@ -21,9 +21,21 @@ struct DescargarView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if gestor.fase != .inactiva {
-                    Section("Descarga") {
-                        TarjetaDescarga(gestor: gestor, vistaPrevia: $vistaPrevia)
+                if !gestor.descargas.isEmpty {
+                    Section {
+                        ForEach(gestor.descargas) { descarga in
+                            TarjetaDescarga(descarga: descarga, gestor: gestor, vistaPrevia: $vistaPrevia)
+                        }
+                    } header: {
+                        HStack {
+                            Text(tituloDescargas)
+                            Spacer()
+                            if gestor.descargas.contains(where: \.finalizada) {
+                                Button("Quitar terminadas") { gestor.cerrarFinalizadas() }
+                                    .font(.footnote)
+                                    .textCase(nil)
+                            }
+                        }
                     }
                 }
 
@@ -67,7 +79,7 @@ struct DescargarView: View {
                     }
                     if case .listo(let info) = estado.analisis {
                         ListaCalidades(info: info, calidadPedida: estado.calidadSolicitada,
-                                       bloqueado: gestor.ocupado) { opcion in
+                                       esperara: gestor.proximaEsperara) { opcion in
                             descargar(opcion, de: info)
                         }
                     }
@@ -78,7 +90,7 @@ struct DescargarView: View {
             .animation(.default, value: hayEnlaceCopiado)
             .animation(.default, value: estado.enlaceAnalizado)
             .animation(.default, value: estado.analisis)
-            .animation(.default, value: gestor.ocupado)
+            .animation(.default, value: gestor.descargas.map(\.id))
         }
         .quickLookPreview($vistaPrevia)
         .onAppear(perform: comprobarPortapapeles)
@@ -97,8 +109,16 @@ struct DescargarView: View {
         }
     }
 
+    /// "Descargas · 2 en marcha · 1 en cola".
+    private var tituloDescargas: String {
+        var partes = ["Descargas"]
+        if gestor.enMarcha > 0 { partes.append("\(gestor.enMarcha) en marcha") }
+        if gestor.enCola > 0 { partes.append("\(gestor.enCola) en cola") }
+        return partes.joined(separator: " · ")
+    }
+
     private func descargar(_ opcion: OpcionCalidad, de info: InfoVideo) {
-        guard let url = estado.enlaceAnalizado, !gestor.ocupado else { return }
+        guard let url = estado.enlaceAnalizado else { return }
         campoEnfocado = false
         gestor.iniciar(info: info, opcion: opcion, url: url,
                        guardarEnFotos: guardarEnFotos, mantenerActivo: mantenerActivo)

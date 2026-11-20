@@ -8,7 +8,8 @@ SideStore (o AltStore) usando un Apple ID gratuito.
 > descarga con progreso real, une audio y video sin ffmpeg y guarda el video en Fotos o el audio
 > en Archivos. YouTube funciona completo: los desafíos JavaScript se resuelven con
 > JavaScriptCore, el motor de iOS. yt-dlp se actualiza desde Ajustes sin reinstalar. Además:
-> historial, Descargador en el botón Compartir, acción "Descargar video" en Atajos y cookies.
+> historial, Descargador en el botón Compartir, acción "Descargar video" en Atajos, cookies y
+> varias descargas a la vez (o en cola, una detrás de otra).
 
 | Etapa | Contenido | Estado |
 |---|---|---|
@@ -307,12 +308,18 @@ dímelo.
    Descargador › Descargas**.
 5. **Cancelar:** empieza una descarga grande y pulsa **Cancelar descarga**.
 6. **Segundo plano:** empieza una descarga larga y sal de la app.
-   - Sin "Mantener activo": a los ~30 s llega el aviso "Descarga en pausa"; al volver, continúa.
-   - Con **Ajustes › Mantener activo en segundo plano**: sigue descargando fuera de la app.
-7. **Actualizar yt-dlp:** Ajustes › **Buscar actualización de yt-dlp**. Si hay una nueva,
+   - **Ajustes › Mantener activo en segundo plano** viene activado: sigue descargando fuera de
+     la app y con la pantalla bloqueada.
+   - Si lo desactivas: a los ~30 s llega el aviso "Descarga en pausa"; al volver, continúa.
+7. **Varias a la vez:** en **Ajustes › Descargas a la vez** elige 1, 2, 3, 4 o "Sin límite".
+   - Con **1**: pide un segundo video mientras baja el primero. Aparece "En cola" y empieza
+     solo cuando termina el primero.
+   - Con **2** o más: bajan a la vez. La cabecera dice "Descargas · N en marcha · M en cola".
+   - Subir el número arranca enseguida las que esperaban en cola. **Quitar terminadas** limpia la lista.
+8. **Actualizar yt-dlp:** Ajustes › **Buscar actualización de yt-dlp**. Si hay una nueva,
    **Instalar**, cierra la app y ábrela: debe decir "(actualizado)". "Volver al yt-dlp incluido"
    lo deshace.
-8. **Atajo con calidad:** en Safari abre
+9. **Atajo con calidad:** en Safari abre
    `descargador://download?url=https%3A%2F%2Fx.com%2FNASA%2Fstatus%2F1&calidad=360` (cambia la
    URL por un tuit con video): debe analizar y descargar solo.
 

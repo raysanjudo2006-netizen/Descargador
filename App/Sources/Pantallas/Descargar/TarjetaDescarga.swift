@@ -1,20 +1,22 @@
 import SwiftUI
 import UIKit
 
-/// Progreso real de la descarga en curso y, al terminar, Compartir / Abrir / Fotos.
+/// Una descarga: en cola, progreso real y, al terminar, Compartir / Abrir / Fotos.
 struct TarjetaDescarga: View {
-    @ObservedObject var gestor: GestorDescargas
+    @ObservedObject var descarga: Descarga
+    /// Para las acciones (cancelar, reintentar, cerrar), que reorganizan la lista y la cola.
+    let gestor: GestorDescargas
     /// Archivo que se abre con Vista Rápida.
     @Binding var vistaPrevia: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(gestor.titulo ?? "Descarga")
+                Text(descarga.titulo)
                     .font(.headline)
                     .lineLimit(2)
                 Spacer(minLength: 8)
-                if let calidad = gestor.calidad {
+                if let calidad = descarga.calidad {
                     Text(calidad.titulo)
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8)
@@ -32,9 +34,17 @@ struct TarjetaDescarga: View {
 
     @ViewBuilder
     private var contenido: some View {
-        switch gestor.fase {
+        switch descarga.fase {
         case .inactiva:
             EmptyView()
+
+        case .enCola:
+            HStack(spacing: 10) {
+                Image(systemName: "clock")
+                    .foregroundStyle(.secondary)
+                Text("En cola: empieza cuando termine otra descarga").foregroundStyle(.secondary)
+            }
+            botonCancelar
 
         case .preparando:
             HStack(spacing: 10) {
@@ -120,7 +130,7 @@ struct TarjetaDescarga: View {
 
     private var botonCancelar: some View {
         Button(role: .destructive) {
-            gestor.cancelar()
+            gestor.cancelar(descarga)
         } label: {
             Label("Cancelar descarga", systemImage: "xmark.circle")
         }
@@ -130,7 +140,7 @@ struct TarjetaDescarga: View {
 
     private var botonCerrar: some View {
         Button {
-            gestor.cerrar()
+            gestor.cerrar(descarga)
         } label: {
             Image(systemName: "xmark")
                 .foregroundStyle(.secondary)
@@ -141,7 +151,7 @@ struct TarjetaDescarga: View {
 
     private var botonesReintentar: some View {
         HStack {
-            Button("Reintentar") { gestor.reintentar() }
+            Button("Reintentar") { gestor.reintentar(descarga) }
             Spacer()
             botonCerrar
         }

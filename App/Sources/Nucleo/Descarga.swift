@@ -139,6 +139,8 @@ struct ResultadoFinal: Equatable {
 /// En qué punto está la descarga actual.
 enum FaseDescarga: Equatable {
     case inactiva
+    /// Esperando turno (se alcanzó el límite de descargas a la vez).
+    case enCola
     case preparando
     case descargando(ProgresoTotal)
     /// Paso posterior a la descarga ("Uniendo audio y video") con su progreso 0…1.
