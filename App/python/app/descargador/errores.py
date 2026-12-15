@@ -39,6 +39,10 @@ _REGLAS = (
 def clasificar(mensaje) -> str:
     """Devuelve el código del error a partir del mensaje de yt-dlp."""
     texto = (mensaje or "").lower()
+    # Enlace directo (extractor genérico) que el servidor rechaza: casi siempre es un enlace
+    # firmado que caducó (UC Drive, S3…). No es culpa de yt-dlp, así que no es "extractor".
+    if "[generic]" in texto and "http error 403" in texto:
+        return "enlace_caducado"
     for codigo, claves in _REGLAS:
         if any(clave in texto for clave in claves):
             return codigo

@@ -340,8 +340,11 @@ final class GestorDescargas: ObservableObject {
 
     /// Carpeta estable por enlace y calidad: si la descarga se corta, al repetirla yt-dlp
     /// continúa los `.part` en vez de empezar de cero.
+    ///
+    /// En los enlaces firmados que caducan (UC Drive y similares) no cuentan la firma ni la
+    /// caducidad: con un enlace nuevo del mismo archivo se continúa la misma descarga.
     nonisolated static func nombreCarpeta(url: URL, calidad: String) -> String {
-        let huella = SHA256.hash(data: Data(url.absoluteString.utf8))
+        let huella = SHA256.hash(data: Data(Enlaces.sinFirma(url).absoluteString.utf8))
             .prefix(8).map { String(format: "%02x", $0) }.joined()
         return "\(huella)-\(calidad)"
     }

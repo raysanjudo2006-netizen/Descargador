@@ -93,6 +93,19 @@ final class GestorDescargasTests: XCTestCase {
                           GestorDescargas.nombreCarpeta(url: enlace(), calidad: "480"))
     }
 
+    /// Un enlace nuevo de UC Drive (otra firma y caducidad) para el mismo archivo usa la misma
+    /// carpeta: yt-dlp continúa el `.part` en vez de bajar 2 GB otra vez.
+    func test_enlaceFirmadoNuevoContinuaEnLaMismaCarpeta() {
+        let base = "https://pds-sg363-sg-1689313224.oss-ap-southeast-1.aliyuncs.com/uWmGdZsN/783087281/6b21146e/6b21146e6025"
+        let viejo = URL(string: base + "?Expires=1797374199&Signature=ivbZz1%2BPMT")!
+        let nuevo = URL(string: base + "?Expires=1797390000&Signature=OtraFirma%3D")!
+        XCTAssertEqual(GestorDescargas.nombreCarpeta(url: viejo, calidad: "mejor"),
+                       GestorDescargas.nombreCarpeta(url: nuevo, calidad: "mejor"))
+        // Dos videos de YouTube distintos siguen teniendo carpetas distintas.
+        XCTAssertNotEqual(GestorDescargas.nombreCarpeta(url: URL(string: "https://youtube.com/watch?v=aaaaaaaaaaa")!, calidad: "720"),
+                          GestorDescargas.nombreCarpeta(url: URL(string: "https://youtube.com/watch?v=bbbbbbbbbbb")!, calidad: "720"))
+    }
+
     func test_cancelarTerminaEnCanceladaYSePuedeCerrar() async throws {
         let gestor = gestor(motorQueEspera(Compuerta()))
         pedir(gestor, 1)

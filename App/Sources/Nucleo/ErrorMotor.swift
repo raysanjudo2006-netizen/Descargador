@@ -24,6 +24,8 @@ struct ErrorMotor: Error, Equatable {
             return "El video no existe o fue eliminado."
         case "no_soportado":
             return "Este enlace no es de una web compatible."
+        case "enlace_caducado":
+            return "El enlace caducó o el servidor no lo acepta. Consigue un enlace nuevo del mismo video y pégalo: la descarga seguirá donde se quedó."
         case "extractor":
             return "La plataforma cambió y yt-dlp no pudo leer el video. Habrá que actualizar yt-dlp (Etapa 5)."
         case "cancelado":

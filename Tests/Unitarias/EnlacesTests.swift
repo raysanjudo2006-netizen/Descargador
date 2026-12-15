@@ -37,6 +37,28 @@ final class EnlacesTests: XCTestCase {
         XCTAssertEqual(url?.absoluteString, "https://x.com/a/status/1")
     }
 
+    // MARK: - sinFirma
+
+    func test_sinFirmaQuitaFirmaYCaducidadDeUnEnlaceDeUCDrive() {
+        let base = "https://pds-sg363-sg-1689313224.oss-ap-southeast-1.aliyuncs.com/uWmGdZsN/783087281/6b21146e/6b21146e6025"
+        let viejo = URL(string: base + "?Expires=1797374199&OSSAccessKeyId=LTAI5t&Signature=ivbZz1%2BPMT&x-oss-traffic-limit=503316480")!
+        let nuevo = URL(string: base + "?Expires=1797390000&OSSAccessKeyId=LTAI5t&Signature=OtraFirma%3D&x-oss-traffic-limit=503316480")!
+        XCTAssertEqual(Enlaces.sinFirma(viejo).absoluteString, base)
+        XCTAssertEqual(Enlaces.sinFirma(viejo), Enlaces.sinFirma(nuevo))
+    }
+
+    func test_sinFirmaReconoceS3() {
+        let url = URL(string: "https://cubo.s3.amazonaws.com/video.mp4?X-Amz-Expires=3600&X-Amz-Signature=abc")!
+        XCTAssertEqual(Enlaces.sinFirma(url).absoluteString, "https://cubo.s3.amazonaws.com/video.mp4")
+    }
+
+    func test_sinFirmaNoTocaEnlacesNormales() {
+        let youtube = URL(string: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10")!
+        XCTAssertEqual(Enlaces.sinFirma(youtube), youtube)
+        let sinConsulta = URL(string: "https://x.com/a/status/1")!
+        XCTAssertEqual(Enlaces.sinFirma(sinConsulta), sinConsulta)
+    }
+
     // MARK: - peticion(desde:)
 
     func test_peticionConUrlCodificadaYCalidad() {

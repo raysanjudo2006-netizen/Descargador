@@ -44,6 +44,15 @@ class TestErrores(unittest.TestCase):
         self.comprobar("extractor", "ERROR: [tiktok] 123: Unable to extract universal data; please report this issue",
                        "ERROR: [youtube] abc: Requested format is not available")
 
+    def test_enlaceDirectoCaducado(self):
+        self.comprobar(
+            "enlace_caducado",
+            "ERROR: [generic] 6b21146e?Expires=1&Signature=x: Unable to download webpage: HTTP Error 403: Forbidden",
+            "[generic] unable to download video data: HTTP Error 403: Forbidden",
+        )
+        # En YouTube un 403 no es un enlace caducado: sigue siendo cosa del extractor.
+        self.comprobar("extractor", "ERROR: [youtube] abc: Unable to download webpage: HTTP Error 403: Forbidden")
+
     def test_desconocido(self):
         self.comprobar("desconocido", "algo raro", "", None)
 

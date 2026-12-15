@@ -38,6 +38,28 @@ enum Enlaces {
         return !(url.host ?? "").isEmpty
     }
 
+    /// Parámetros que delatan un enlace firmado temporal (UC Drive/Alibaba OSS, Amazon S3,
+    /// Google Cloud Storage…). Cada vez que se genera uno cambian la firma y la caducidad,
+    /// pero el archivo es el mismo.
+    private static let marcasDeFirma: Set<String> = [
+        "signature", "x-oss-signature", "x-amz-signature", "x-goog-signature",
+    ]
+
+    /// El enlace sin su consulta si es un enlace firmado temporal; si no, el mismo enlace.
+    ///
+    /// Sirve para reconocer el mismo archivo aunque llegue con un enlace nuevo: así una
+    /// descarga cortada continúa donde se quedó cuando el enlace anterior ya caducó.
+    /// En los enlaces normales (YouTube `watch?v=…`) la consulta importa y no se toca.
+    static func sinFirma(_ url: URL) -> URL {
+        guard var partes = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let parametros = partes.queryItems,
+              parametros.contains(where: { marcasDeFirma.contains($0.name.lowercased()) })
+        else { return url }
+        partes.query = nil
+        partes.fragment = nil
+        return partes.url ?? url
+    }
+
     /// Interpreta `descargador://download?url=…&calidad=…`.
     ///
     /// Acepta la URL interna codificada (lo correcto, con "Codificar URL" en Atajos) y también

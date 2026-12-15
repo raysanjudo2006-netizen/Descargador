@@ -241,6 +241,15 @@ def _miniatura(info: dict):
     return miniaturas[-1]["url"] if miniaturas else None
 
 
+def _titulo(datos: dict) -> str:
+    """Título para mostrar. Un enlace directo sin nombre (UC Drive, por ejemplo) da como título
+    un código como "6b21146e6025f484…": en ese caso se usa "Video"."""
+    titulo = datos.get("title") or datos.get("id") or "Sin título"
+    if datos.get("extractor_key") == "Generic" and re.fullmatch(r"[0-9a-fA-F]{24,}", titulo):
+        return "Video"
+    return titulo
+
+
 def _opciones_comunes(peticion: dict, registro: _RegistroYtDlp, cookies: "str | None" = None) -> dict:
     """Opciones de YoutubeDL compartidas por info y descargar.
 
@@ -293,7 +302,7 @@ def info(peticion: dict, emisor: Emisor) -> dict:
 
     return {
         "id": datos.get("id"),
-        "titulo": datos.get("title") or datos.get("id") or "Sin título",
+        "titulo": _titulo(datos),
         "autor": datos.get("uploader") or datos.get("channel") or datos.get("creator"),
         "duracion": datos.get("duration"),
         "miniatura": _miniatura(datos),
@@ -396,8 +405,16 @@ def _descargar_partes(peticion, emisor, registro, cancelacion, carpeta, clave, c
             concurrent_fragment_downloads=4,
         )
         emisor.log("info", f"Descargando {nombre} (formato {formato})")
-        with yt_dlp.YoutubeDL(opciones) as ydl:
-            resultado = ydl.process_ie_result(copy.deepcopy(datos), download=True)
+        try:
+            with yt_dlp.YoutubeDL(opciones) as ydl:
+                resultado = ydl.process_ie_result(copy.deepcopy(datos), download=True)
+        except yt_dlp.utils.DownloadError as exc:
+            # En un enlace directo, un 403 a mitad de descarga es el enlace firmado que caducó.
+            # Se marca como del extractor genérico para que errores.clasificar lo reconozca.
+            texto = str(exc).removeprefix("ERROR: ")
+            if datos.get("extractor_key") == "Generic" and "HTTP Error 403" in texto and "[generic]" not in texto:
+                raise yt_dlp.utils.DownloadError(f"[generic] {texto}") from exc
+            raise
         rutas = [d.get("filepath") for d in resultado.get("requested_downloads") or [] if d.get("filepath")]
         if not rutas:
             raise RuntimeError(f"yt-dlp no devolvió el archivo de {nombre}")
